@@ -143,7 +143,6 @@ class ResidualDoubleConv(nn.Module):
 
 
 class UpsampleBlock(nn.Module):
-    """替换转置卷积，使用插值+卷积来避免棋盘效应"""
 
     def __init__(self, in_ch, out_ch, scale_factor=2):
         super().__init__()
@@ -167,19 +166,17 @@ class UNet2Improved(nn.Module):
         self.pool = nn.MaxPool2d(2)
         self.bottleneck = ResidualDoubleConv(features[-1], features[-1] * 2)
 
-        # up path - 使用改进的上采样避免棋盘效应
+        # up path
         self.ups = nn.ModuleList()
         self.attentions = nn.ModuleList()
         prev_ch = features[-1] * 2
         for f in reversed(features):
-            # 使用插值上采样代替转置卷积
             self.ups.append(UpsampleBlock(prev_ch, f))
             self.ups.append(ResidualDoubleConv(f * 2, f))
             self.attentions.append(AttentionGate(F_g=f, F_l=f, F_int=max(f // 2, 8)))
             prev_ch = f
 
         self.cbam_bottleneck = CBAM2D(features[-1] * 2, ratio=8)
-        # 添加抗棋盘效应的最终卷积
         self.final_conv = nn.Sequential(
             nn.Conv2d(features[0], features[0] // 2, kernel_size=3, padding=1),
             nn.BatchNorm2d(features[0] // 2),
@@ -203,7 +200,6 @@ class UNet2Improved(nn.Module):
             skip = skip_connections[att_idx]
             att = self.attentions[att_idx]
 
-            # 确保尺寸匹配
             if x.shape[2:] != skip.shape[2:]:
                 x = F.interpolate(x, size=skip.shape[2:], mode='bilinear', align_corners=False)
 
@@ -372,7 +368,6 @@ class DualAttentionFusion(nn.Module):
         self.ch = ch
         self.channel_att = ChannelAttention2D(ch, ratio=squeeze)
         self.spatial_att = SpatialAttention2D()
-        # 添加抗棋盘效应的权重计算
         self.weight_logits = nn.Sequential(
             ConvBNAct(ch * 2, ch, k=3),
             nn.Conv2d(ch, ch // 2, kernel_size=3, padding=1),
@@ -419,7 +414,7 @@ class Mamba1D_UNet2D_FusionNet(nn.Module):
         # fusion
         self.fusion = DualAttentionFusion(ch=branch_ch, squeeze=16)
 
-        # output head - 改进输出头减少棋盘效应
+        # output head
         self.head = nn.Sequential(
             ResBlock(branch_ch, dilations=(1, 2)),
             ConvBNAct(branch_ch, branch_ch // 2, k=3),
